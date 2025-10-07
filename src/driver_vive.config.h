@@ -156,7 +156,7 @@ void handle_config_tx(survive_usb_transfer_t *transfer) {
 				   survive_colorize(packet->usbInfo->device_info->name), (int)tx_length)
 
 		if (!packet->current_magic->magic) {
-			SV_VERBOSE(100, "Magics done in %f sec for %s %s", survive_run_time(ctx) - packet->start_time,
+			SV_INFO("Magics done in %f sec for %s %s - device should now be active", survive_run_time(ctx) - packet->start_time,
 					   so ? survive_colorize(so->codename) : "unknown",
 					   survive_colorize(packet->usbInfo->device_info->name));
 			packet->usbInfo->lightcapMode = LightcapMode_raw0;

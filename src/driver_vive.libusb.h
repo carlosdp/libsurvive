@@ -214,6 +214,27 @@ static void handle_transfer(struct libusb_transfer *transfer) {
 	SurviveContext *ctx = iface->ctx;
 	if (!iface->shutdown && transfer->status == LIBUSB_TRANSFER_TIMED_OUT) {
         iface->consecutive_timeouts++;
+#ifdef __APPLE__
+        // macOS: More lenient timeout handling - trackers need lighthouse base stations to send data
+        static int macos_timeout_log_count = 0;
+        if (macos_timeout_log_count == 0) {
+            SV_INFO("macOS: No data from %s on endpoint 0x%02x. Vive trackers need visible lighthouse base stations to transmit sensor data.", 
+                    survive_colorize_codename(iface->assoc_obj), transfer->endpoint);
+            macos_timeout_log_count = 1;
+        } else if (iface->consecutive_timeouts == 10 && macos_timeout_log_count == 1) {
+            SV_VERBOSE(10, "macOS: Still no data from %s. Ensure lighthouse base stations are powered on and visible to trackers.",
+                      survive_colorize_codename(iface->assoc_obj));
+            macos_timeout_log_count = 2;
+        }
+        // Don't consider device "turned off" on macOS - timeouts without lighthouses are expected
+        if(iface->consecutive_timeouts >= 100) {  // Very high threshold
+            SV_WARN("%f %s No data received after %d attempts - check lighthouse base stations", survive_run_time(ctx), 
+                    survive_colorize_codename(iface->assoc_obj), iface->consecutive_timeouts);
+            goto object_turned_off;
+        } else {
+            return;
+        }
+#else
         if(iface->consecutive_timeouts >= 3) {
             SV_WARN("%f %s Device turned off: %d", survive_run_time(ctx), survive_colorize_codename(iface->assoc_obj),
                     transfer->status);
@@ -221,6 +242,7 @@ static void handle_transfer(struct libusb_transfer *transfer) {
         } else {
             return;
         }
+#endif
 	}
 
 	if (!iface->shutdown && transfer->status != LIBUSB_TRANSFER_COMPLETED) {
@@ -249,6 +271,15 @@ static void handle_transfer(struct libusb_transfer *transfer) {
 	uint64_t submit_cb_time = OGGetAbsoluteTimeUS() - iface->last_submit_time;
 
 	iface->last_submit_time = OGGetAbsoluteTimeUS();
+	
+#ifdef __APPLE__
+	// macOS debugging: Log when we actually receive data
+	static int data_received_count = 0;
+	if (++data_received_count <= 10) {
+		SV_INFO("macOS: Data received on endpoint 0x%02x for %s: %d bytes",
+				transfer->endpoint, survive_colorize_codename(iface->assoc_obj), transfer->actual_length);
+	}
+#endif
 
 	// If we get at least one packet; start applying a timeout
 	if (iface->assoc_obj && iface->assoc_obj->object_type != SURVIVE_OBJECT_TYPE_HMD) {

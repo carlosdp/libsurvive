@@ -908,16 +908,22 @@ static inline bool survive_handle_close_request_flag(struct SurviveUSBInfo *usbI
 		sv->udev[idx] = sv->udev[sv->udev_cnt];
 		sv->udev[sv->udev_cnt] = 0;
 
-		if (usbInfo->ownsObject) {
-			survive_destroy_device(usbInfo->so);
-		}
-		survive_usb_device_t dev = 0;
+	if (usbInfo->ownsObject) {
+		survive_destroy_device(usbInfo->so);
+	}
+	survive_usb_device_t dev = 0;
 #ifndef HIDAPI
-		dev = libusb_get_device(usbInfo->handle);
+	dev = libusb_get_device(usbInfo->handle);
 #endif
-		bool reopen = usbInfo->request_reopen;
-		survive_usb_handle_close(usbInfo->handle);
-		free(usbInfo);
+	bool reopen = usbInfo->request_reopen;
+	survive_usb_handle_close(usbInfo->handle);
+	
+#ifdef __APPLE__
+	// macOS: Device is closing, possibly due to inactivity
+	SV_INFO("macOS: Closing USB device %s (reopen=%d)", survive_colorize(usbInfo->device_info->name), reopen);
+#endif
+	
+	free(usbInfo);
 
 		if (reopen && dev) {
 			survive_vive_add_usb_device(sv, dev);
@@ -3308,6 +3314,11 @@ int DriverRegHTCVive(SurviveContext *ctx) {
 
 	if (sv->udev_cnt || hasHotplug) {
 		survive_add_driver(ctx, sv, survive_vive_usb_poll, survive_vive_close);
+#ifdef __APPLE__
+		// macOS info: Let users know what to expect
+		SV_INFO("macOS: Vive trackers require lighthouse base stations to be powered on and visible to transmit tracking data.");
+		SV_INFO("macOS: USB timeout warnings are normal until trackers can see base stations.");
+#endif
 	} else {
 		SV_INFO("No USB devices detected");
 		goto fail_gracefully;
