@@ -221,26 +221,29 @@ static uint8_t vive_request_version_info[] = {VIVE_REPORT_VERSION};
 #ifdef __linux__
 static uint8_t vive_magic_rf_raw_mode_0[] = {
 #else
-// Windows needs 64 size for the wireless dongle
+// Windows/macOS needs 64 size for the wireless dongle buffer
 static uint8_t vive_magic_rf_raw_mode_0[64] = {
 #endif
 	VIVE_REPORT_COMMAND, VIVE_COMMAND_CHANGE_PROTOCOL, 0x6, 0x01, 0x00, 0x00, 0x02, 0x00, 0x00};
+#define vive_magic_rf_raw_mode_0_LEN 9
+
 static uint8_t vive_magic_rf_raw_mode_1[] = {
 	VIVE_REPORT_COMMAND, VIVE_COMMAND_CHANGE_PROTOCOL, 0x6, 0x01, 0x01, 0x00, 0x02, 0x00, 0x00};
 
 #ifdef __linux__
 static uint8_t vive_magic_protocol_switch[] = {
 #else
-// Windows needs 64 size for the wireless dongle
+// Windows/macOS needs 64 size for the wireless dongle buffer
 static uint8_t vive_magic_protocol_switch[64] = {
 #endif
 	VIVE_REPORT_COMMAND, VIVE_COMMAND_CHANGE_PROTOCOL, 0x3, 0x00, 0x01, 0x00};
+#define vive_magic_protocol_switch_LEN 6
 static uint8_t vive_request_pairing[] = {VIVE_REPORT_COMMAND, VIVE_COMMAND_PAIR, 0x03, 0x01, 0x10, 0x27};
 
 #ifdef __linux__
 static uint8_t vive_magic_protocol_super_magic[] = {
 #else
-// Windows needs 64 size for the wireless dongle
+// Windows/macOS needs buffer, but we need to track actual data length separately
 static uint8_t vive_magic_protocol_super_magic[64] = {
 #endif
 	VIVE_REPORT_COMMAND,
@@ -262,9 +265,18 @@ static uint8_t vive_magic_protocol_super_magic[64] = {
 	0x58,
 	0xd0,
 	0xb1};
+#define vive_magic_protocol_super_magic_LEN 19
 
-#define MAGIC_CTOR(ison, buffer)                                                                                       \
+#define MAGIC_CTOR_SIZEOF(ison, buffer)                                                                                \
 	{ .name = #buffer, .code = ison, .magic = buffer, .length = sizeof(buffer) }
+
+#ifdef __linux__
+#define MAGIC_CTOR(ison, buffer) MAGIC_CTOR_SIZEOF(ison, buffer)
+#else
+// macOS/Windows: Use explicit lengths for watchman wireless magic commands to avoid sending padding bytes
+#define MAGIC_CTOR(ison, buffer)                                                                                       \
+	{ .name = #buffer, .code = ison, .magic = buffer, .length = buffer##_LEN }
+#endif
 const struct DeviceInfo KnownDeviceTypes[] = {
 	{.vid = 0x0bb4,
 	 .pid = 0x2c87,
@@ -272,14 +284,14 @@ const struct DeviceInfo KnownDeviceTypes[] = {
 	 .name = "BRD",
 	 .codename = "",
 	 .endpoints = {{.num = 0x81, .name = "Mainboard", .type = USB_IF_HMD_HEADSET_INFO}},
-	 .magics = {MAGIC_CTOR(true, vive_magic_power_on), MAGIC_CTOR(false, vive_magic_power_off)}},
+	 .magics = {MAGIC_CTOR_SIZEOF(true, vive_magic_power_on), MAGIC_CTOR_SIZEOF(false, vive_magic_power_off)}},
 	{.vid = 0x0bb4,
 	 .pid = 0x030e,
 	 .type = USB_DEV_HMD,
 	 .name = "BRD",
 	 .codename = "",
 	 .endpoints = {{.num = 0x81, .name = "Mainboard Pro", .type = USB_IF_HMD_HEADSET_INFO}},
-	 .magics = {MAGIC_CTOR(true, vive_magic_power_on), MAGIC_CTOR(false, vive_magic_power_off)}},
+	 .magics = {MAGIC_CTOR_SIZEOF(true, vive_magic_power_on), MAGIC_CTOR_SIZEOF(false, vive_magic_power_off)}},
 	{.vid = 0x28de,
 	 .pid = 0x2000,
 	 .type = USB_DEV_HMD_IMU_LH,
@@ -287,7 +299,7 @@ const struct DeviceInfo KnownDeviceTypes[] = {
 	 .codename = "HMD",
 	 .endpoints = {{.num = 0x81, .name = "IMU", .type = USB_IF_HMD_IMU},
 				   {.num = 0x82, .name = "Lightcap", .type = USB_IF_HMD_LIGHTCAP}},
-	 .magics = {MAGIC_CTOR(true, vive_magic_enable_lighthouse), MAGIC_CTOR(true, vive_magic_enable_lighthouse_more)}},
+	 .magics = {MAGIC_CTOR_SIZEOF(true, vive_magic_enable_lighthouse), MAGIC_CTOR_SIZEOF(true, vive_magic_enable_lighthouse_more)}},
 	{.vid = 0x28de,
 	 .pid = 0x2101,
 	 .type = USB_DEV_WATCHMAN1,
@@ -310,7 +322,7 @@ const struct DeviceInfo KnownDeviceTypes[] = {
 			 {.num = 0x82, .name = "Lightcap", .type = USB_IF_TRACKER0_LIGHTCAP},
 			 {.num = 0x83, .name = "Buttons", .type = USB_IF_TRACKER0_BUTTONS},
 		 },
-	 .magics = {MAGIC_CTOR(true, vive_magic_enable_lighthouse), MAGIC_CTOR(true, vive_magic_enable_lighthouse_more)}},
+	 .magics = {MAGIC_CTOR_SIZEOF(true, vive_magic_enable_lighthouse), MAGIC_CTOR_SIZEOF(true, vive_magic_enable_lighthouse_more)}},
 	{.vid = 0x28de,
 	 .pid = 0x2300,
 	 .type = USB_DEV_TRACKER1,
@@ -322,7 +334,7 @@ const struct DeviceInfo KnownDeviceTypes[] = {
 			 {.num = 0x83, .name = "Lightcap", .type = USB_IF_TRACKER1_LIGHTCAP},
 			 {.num = 0x84, .name = "Buttons", .type = USB_IF_TRACKER1_BUTTONS},
 		 },
-	 .magics = {MAGIC_CTOR(true, vive_magic_enable_lighthouse), MAGIC_CTOR(true, vive_magic_enable_lighthouse_more)}},
+	 .magics = {MAGIC_CTOR_SIZEOF(true, vive_magic_enable_lighthouse), MAGIC_CTOR_SIZEOF(true, vive_magic_enable_lighthouse_more)}},
 	{.vid = 0x28de,
 	 .pid = 0x2012,
 	 .type = USB_DEV_W_WATCHMAN1,
@@ -331,7 +343,7 @@ const struct DeviceInfo KnownDeviceTypes[] = {
 	 .endpoints = {{.num = 0x81, .name = "IMU", .type = USB_IF_W_WATCHMAN1_IMU},
 				   {.num = 0x82, .name = "Lightcap", .type = USB_IF_W_WATCHMAN1_LIGHTCAP},
 				   {.num = 0x83, .name = "Buttons", .type = USB_IF_W_WATCHMAN1_BUTTONS}},
-	 .magics = {MAGIC_CTOR(true, vive_magic_enable_lighthouse), MAGIC_CTOR(true, vive_magic_enable_lighthouse_more)}},
+	 .magics = {MAGIC_CTOR_SIZEOF(true, vive_magic_enable_lighthouse), MAGIC_CTOR_SIZEOF(true, vive_magic_enable_lighthouse_more)}},
 	{.vid = 0x28de,
 	 .pid = 0x2102,
 	 .type = USB_DEV_WATCHMAN1,

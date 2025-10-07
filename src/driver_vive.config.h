@@ -109,9 +109,19 @@ void handle_config_tx(survive_usb_transfer_t *transfer) {
 	}
 
 	if (transfer->status == LIBUSB_TRANSFER_STALL || transfer->status == LIBUSB_TRANSFER_TIMED_OUT) {
+#ifdef __APPLE__
+		static int timeout_log_count = 0;
+		if (++timeout_log_count <= 10) {
+			SV_INFO("macOS: Control transfer timeout/stall (status=%d, state=%d) at %f sec for %s - attempt #%d",
+					transfer->status, packet->state,
+					survive_run_time(ctx) - packet->start_time, survive_colorize(so ? so->codename : "unknown"),
+					packet->stall_counter + 1);
+		}
+#else
 		SV_VERBOSE(110, "Waiting, Transfer status %d at %f sec for %s (%d)", transfer->status,
 				   survive_run_time(ctx) - packet->start_time, survive_colorize(so ? so->codename : "unknown"),
 				   packet->usbInfo->request_close);
+#endif
 		packet->stall_counter++;
 		if (packet->usbInfo->device_info->codename[0] == 0) {
 			goto cleanup;
@@ -146,12 +156,13 @@ void handle_config_tx(survive_usb_transfer_t *transfer) {
 	switch (packet->state) {
 	case SURVIVE_CONFIG_STATE_MAGICS:
 		if (tx_length < packet->current_magic->length) {
-			SV_WARN("Magic for %s was not acked; length %d vs %d", so ? survive_colorize(so->codename) : "unknown",
+			SV_INFO("macOS: Magic for %s was not acked; got %d bytes, expected %d - this may indicate a USB communication issue",
+					so ? survive_colorize(so->codename) : "unknown",
 					(int)tx_length, (int)packet->current_magic->length);
 			goto resubmit;
 		}
 
-		SV_VERBOSE(110, "Magic inc in %f sec for %s %s %d", survive_run_time(ctx) - packet->start_time,
+		SV_INFO("Magic completed in %f sec for %s %s - got %d bytes", survive_run_time(ctx) - packet->start_time,
 				   so ? survive_colorize(so->codename) : "unknown",
 				   survive_colorize(packet->usbInfo->device_info->name), (int)tx_length)
 
