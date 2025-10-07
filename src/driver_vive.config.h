@@ -64,7 +64,12 @@ static inline void setup_packet_state(struct survive_config_packet *packet) {
 	case SURVIVE_CONFIG_STATE_DONE:
 		return;
 	}
+#ifdef __APPLE__
+	// macOS USB transfers are slower, need more time for large config packets
+	survive_usb_setup_control(packet->tx, packet->usbInfo, handle_config_tx, packet, 5000);
+#else
 	survive_usb_setup_control(packet->tx, packet->usbInfo, handle_config_tx, packet, 1000);
+#endif
 }
 
 void survive_usb_feature_read(SurviveObject *so, const uint8_t *data, size_t length) {
@@ -170,9 +175,16 @@ void handle_config_tx(survive_usb_transfer_t *transfer) {
 		case VIVE_REPORT_CONFIG_READMODE:
 			survive_usb_setup_get_feature_report(transfer, VIVE_REPORT_CONFIG_READ);
 			packet->expected_cfg_length = (buffer[1] << 8 | buffer[2]);
-			SV_VERBOSE(100, "Config readmode in %f sec for %s expected length: %d",
+			SV_VERBOSE(100, "Config readmode in %f sec for %s expected length: %d (bytes: 0x%02x 0x%02x)",
 					   survive_run_time(ctx) - packet->start_time, survive_colorize(so->codename),
-					   packet->expected_cfg_length);
+					   packet->expected_cfg_length, buffer[1], buffer[2]);
+			
+			// Sanity check - config should be reasonable size (100 bytes to 20KB)
+			if (packet->expected_cfg_length < 100 || packet->expected_cfg_length > 20000) {
+				SV_WARN("Unusual expected config length %d for %s, bytes were 0x%02x 0x%02x",
+						packet->expected_cfg_length, survive_colorize(so->codename), buffer[1], buffer[2]);
+			}
+			
 			str_ensure_size(&packet->cfg, packet->expected_cfg_length);
 			goto resubmit;
 		case VIVE_REPORT_CONFIG_READ: {
@@ -181,27 +193,58 @@ void handle_config_tx(survive_usb_transfer_t *transfer) {
 
 			size_t size = buffer[1];
 			str_append_n(&packet->cfg, (const char *)&buffer[2], size);
+			
+#ifdef __APPLE__			
+			// macOS USB fix: Add delay between chunk reads to give device time
+			if (size > 0 && packet->cfg.length < packet->expected_cfg_length) {
+				SV_VERBOSE(110, "Config chunk read %ld / %d, adding delay", packet->cfg.length, packet->expected_cfg_length);
+				survive_usb_setup_get_feature_report(transfer, VIVE_REPORT_CONFIG_READ);
+				packet->usbInfo->nextCfgSubmitTime = survive_run_time(ctx) + 0.05;
+				return;
+			}
+#endif
+			
 			if (size == 0) {
 				// NOTE: Sometimes the actual length is 2 bytes longer than advertised; not sure why
 				if (packet->expected_cfg_length > packet->cfg.length) {
+#ifdef __APPLE__
+					// macOS USB fix: Just accept whatever data we got, don't retry endlessly
+					// The device is sending an end marker, so we should respect that
+					if (packet->cfg.length > 100) {
+						SV_INFO("macOS: Accepting partial config %ld bytes (expected %d) for %s",
+								  packet->cfg.length, packet->expected_cfg_length, survive_colorize(so->codename));
+						packet->expected_cfg_length = packet->cfg.length;  // Accept what we got
+					} else {
+						SV_WARN("Config request failed; got too little data %f %s (%d > %ld)",
+								survive_run_time(ctx) - packet->start_time, survive_colorize(so->codename),
+								packet->expected_cfg_length, packet->cfg.length);
+						str_clear(&packet->cfg);
+						setup_config_req(packet);
+						goto resubmit;
+					}
+#else
 					SV_WARN("Config request failed; trying again %f %s (%d > %d)",
 							survive_run_time(ctx) - packet->start_time, survive_colorize(so->codename),
 							packet->expected_cfg_length, (int)packet->cfg.length);
 					str_clear(&packet->cfg);
 					setup_config_req(packet);
 					goto resubmit;
+#endif
 				}
 
 				SV_VERBOSE(100, "Config done in %f sec for %s, len %ld", survive_run_time(ctx) - packet->start_time,
 						   survive_colorize(so->codename), packet->cfg.length);
 
+				SV_INFO("Decompressing config for %s (%ld compressed bytes)", survive_colorize(so->codename), packet->cfg.length);
 				uint8_t uncompressed_data[65536];
 				int uncompressed_data_len = survive_simple_inflate(ctx, (uint8_t *)packet->cfg.d, packet->cfg.length,
 																   uncompressed_data, sizeof(uncompressed_data) - 1);
 				if (uncompressed_data_len < 0) {
-					SV_ERROR(SURVIVE_ERROR_INVALID_CONFIG, "Invalid config for %s", survive_colorize(so->codename));
+					SV_ERROR(SURVIVE_ERROR_INVALID_CONFIG, "Invalid/incomplete config for %s (decompression failed with code %d)", 
+							survive_colorize(so->codename), uncompressed_data_len);
 					goto cleanup;
 				}
+				SV_INFO("Successfully decompressed config for %s: %d bytes", survive_colorize(so->codename), uncompressed_data_len);
 				packet->usbInfo->so->conf = SV_CALLOC(uncompressed_data_len + 1);
 				packet->usbInfo->so->conf_cnt = uncompressed_data_len;
 				memcpy(packet->usbInfo->so->conf, uncompressed_data, uncompressed_data_len);

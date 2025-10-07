@@ -14,7 +14,13 @@
 
 #pragma GCC diagnostic ignored "-Wpedantic"
 
-static const char* plugin_ext() { return ".so"; }
+static const char* plugin_ext() { 
+#ifdef __APPLE__
+    return ".dylib";
+#else
+    return ".so";
+#endif
+}
 
 #ifndef PATH_MAX
 #define PATH_MAX 4096

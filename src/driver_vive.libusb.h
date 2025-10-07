@@ -252,7 +252,12 @@ static void handle_transfer(struct libusb_transfer *transfer) {
 
 	// If we get at least one packet; start applying a timeout
 	if (iface->assoc_obj && iface->assoc_obj->object_type != SURVIVE_OBJECT_TYPE_HMD) {
+#ifdef __APPLE__
+		// macOS USB transfers are slower, use much longer timeout or disable for trackers
+		transfer->timeout = 10000;  // 10 seconds
+#else
 		transfer->timeout = 1000;
+#endif
 	}
     iface->consecutive_timeouts = 0;
 	if (libusb_submit_transfer(transfer)) {

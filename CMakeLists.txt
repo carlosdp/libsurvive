@@ -32,6 +32,7 @@ SET(IS_WINDOWS OFF)
 IF(WIN32)
     SET(IS_WINDOWS ON)
 ENDIF()
+# Note: HIDAPI doesn't work for Vive devices on macOS - they don't show up as HID devices
 VERBOSE_OPTION(USE_HIDAPI "Use HIDAPI instead of libusb" ${IS_WINDOWS})
 VERBOSE_OPTION(USE_ASAN "Use address sanitizer" OFF)
 VERBOSE_OPTION(USE_MSAN "Use memory sanitizer" OFF)
