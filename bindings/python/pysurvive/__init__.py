@@ -6,6 +6,8 @@ import sys
 from argparse import ArgumentParser
 from collections import defaultdict
 
+from ._version import __version__
+
 # Set up library paths automatically for macOS/Linux
 _module_dir = os.path.dirname(os.path.abspath(__file__))
 _libsurvive_root = os.path.abspath(os.path.join(_module_dir, '../../..'))

@@ -1,4 +1,38 @@
 SET(SURVIVE_LIBRARY_TYPE SHARED)
+
+function(survive_find_homebrew_prefix package out_var)
+  set(_prefixes "")
+  find_program(_brew_executable brew)
+  if(_brew_executable)
+    execute_process(
+      COMMAND ${_brew_executable} --prefix ${package}
+      OUTPUT_VARIABLE _brew_prefix
+      RESULT_VARIABLE _brew_result
+      OUTPUT_STRIP_TRAILING_WHITESPACE
+      ERROR_QUIET
+    )
+    if(_brew_result EQUAL 0 AND EXISTS "${_brew_prefix}")
+      list(APPEND _prefixes "${_brew_prefix}")
+    endif()
+  endif()
+
+  foreach(_candidate_prefix "/opt/homebrew/opt/${package}" "/usr/local/opt/${package}")
+    if(EXISTS "${_candidate_prefix}")
+      list(APPEND _prefixes "${_candidate_prefix}")
+    endif()
+  endforeach()
+
+  list(REMOVE_DUPLICATES _prefixes)
+
+  foreach(_prefix ${_prefixes})
+    if(EXISTS "${_prefix}")
+      set(${out_var} "${_prefix}" PARENT_SCOPE)
+      return()
+    endif()
+  endforeach()
+
+  set(${out_var} "" PARENT_SCOPE)
+endfunction()
 if(BUILD_STATIC)
   SET(SURVIVE_LIBRARY_TYPE STATIC)
   add_definitions(-DSURVIVE_DISABLE_PLUGINS)
@@ -57,19 +91,20 @@ if(USE_HIDAPI)
   IF(WIN32)
     SET(SURVIVE_SRCS ${SURVIVE_SRCS} ../redist/hid-windows.c)
   elseif(APPLE)
-    # On macOS, find HIDAPI via Homebrew
-    execute_process(COMMAND brew --prefix hidapi OUTPUT_VARIABLE HIDAPI_PREFIX OUTPUT_STRIP_TRAILING_WHITESPACE)
+    survive_find_homebrew_prefix(hidapi HIDAPI_PREFIX)
     if(HIDAPI_PREFIX)
       include_directories(${HIDAPI_PREFIX}/include)
       find_library(HIDAPI_LIBRARY NAMES hidapi PATHS ${HIDAPI_PREFIX}/lib NO_DEFAULT_PATH)
-      if(HIDAPI_LIBRARY)
-        message("Found HIDAPI at ${HIDAPI_LIBRARY}")
-        list(APPEND ADDITIONAL_LIBRARIES ${HIDAPI_LIBRARY})
-      else()
-        message(FATAL_ERROR "HIDAPI library not found")
+      if(NOT HIDAPI_LIBRARY)
+        find_library(HIDAPI_LIBRARY NAMES hidapi PATHS ${HIDAPI_PREFIX}/lib)
       endif()
+    endif()
+
+    if(HIDAPI_LIBRARY)
+      message("Found HIDAPI at ${HIDAPI_LIBRARY}")
+      list(APPEND ADDITIONAL_LIBRARIES ${HIDAPI_LIBRARY})
     else()
-      message(FATAL_ERROR "HIDAPI not found via Homebrew")
+      message(FATAL_ERROR "HIDAPI library not found. Install with `brew install hidapi` or provide hidapi via CMAKE_PREFIX_PATH.")
     endif()
   else()
     list(APPEND ADDITIONAL_LIBRARIES udev hidapi-libusb)
@@ -157,14 +192,33 @@ if(BUILD_GATT_SUPPORT)
 endif()
 
 if(APPLE)
-  execute_process(COMMAND brew --prefix libusb OUTPUT_VARIABLE LIBUSB_PREFIX OUTPUT_STRIP_TRAILING_WHITESPACE)
-  include_directories(${LIBUSB_PREFIX}/include)
-  link_directories(${LIBUSB_PREFIX}/lib)  
-  message("Adding ${LIBUSB_PREFIX}/include to include directories")
+  survive_find_homebrew_prefix(libusb LIBUSB_PREFIX)
+  if(LIBUSB_PREFIX)
+    include_directories(${LIBUSB_PREFIX}/include)
+    link_directories(${LIBUSB_PREFIX}/lib)
+    message("Using libusb from ${LIBUSB_PREFIX}")
+  endif()
 endif()
 
 
-find_library(LIBUSB_LIBRARY NAMES usb-1.0 libusb-1.0)
+if(LIBUSB_PREFIX)
+  find_library(
+    LIBUSB_LIBRARY
+    NAMES usb-1.0 libusb-1.0
+    PATHS ${LIBUSB_PREFIX}/lib
+    NO_DEFAULT_PATH)
+endif()
+
+if(NOT LIBUSB_LIBRARY)
+  find_library(
+    LIBUSB_LIBRARY
+    NAMES usb-1.0 libusb-1.0
+    PATHS /opt/homebrew/lib /opt/homebrew/opt/libusb/lib /usr/local/lib /usr/local/opt/libusb/lib)
+endif()
+
+if(NOT LIBUSB_LIBRARY)
+  find_library(LIBUSB_LIBRARY NAMES usb-1.0 libusb-1.0)
+endif()
 
 IF(WIN32)
 	set(packages_config "<packages><package id=\"libusb\" version=\"1.0.21\" targetFramework=\"native\" /></packages>")
