@@ -354,7 +354,7 @@ void survive_default_raw_imu_process(SurviveObject *so, int mask, const FLT *acc
 
 	survive_recording_raw_imu_process(so, mask, accelgyromag, timecode, id);
 
-	SURVIVE_INVOKE_HOOK_SO(imu, so, 3, agm, timecode, id);
+	SURVIVE_INVOKE_HOOK_SO(imu, so, 3, agm, timecode, survive_get_object_index(so));
 }
 void survive_default_set_imu_scale_modes(SurviveObject *so, int gyro_scale_mode, int acc_scale_mode) {
     survive_recording_imu_scales(so, gyro_scale_mode, acc_scale_mode);

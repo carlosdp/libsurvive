@@ -440,7 +440,12 @@ def ord_if_char(value):
 # End preamble
 
 _libs = {}
-_libdirs = ['/home/justin/source/oss/libsurvive/bin']
+# Dynamically find libsurvive bin directory
+import os
+_script_dir = os.path.dirname(os.path.abspath(__file__))
+_libsurvive_root = os.path.abspath(os.path.join(_script_dir, '../../..'))
+_libsurvive_bin = os.path.join(_libsurvive_root, 'bin')
+_libdirs = [_libsurvive_bin] if os.path.exists(_libsurvive_bin) else []
 
 # Begin loader
 
@@ -855,6 +860,8 @@ def add_library_search_dirs(other_dirs):
 
 del loaderclass
 
+# Add libsurvive bin directory to search paths automatically
+add_library_search_dirs(_libdirs)
 
 # Begin libraries
 _libs["survive"] = load_library("survive")

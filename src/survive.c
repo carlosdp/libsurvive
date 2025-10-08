@@ -256,6 +256,15 @@ SURVIVE_EXPORT int8_t survive_get_bsd_idx(SurviveContext *ctx, survive_channel c
 	return -1;
 }
 
+SURVIVE_EXPORT int survive_get_object_index(const SurviveObject *so) {
+	for (int i = 0; i < so->ctx->objs_ct; i++) {
+		if (so == so->ctx->objs[i]) {
+			return i;
+		}
+	}
+	return -1;
+}
+
 void survive_get_ctx_lock(SurviveContext *ctx) {
 	struct SurviveContext_private *pctx = ctx->private_members;
 	// SV_VERBOSE(100, "Trying to get lock on %lx", pthread_self());

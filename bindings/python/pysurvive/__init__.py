@@ -2,8 +2,29 @@ import ctypes
 import traceback
 import types
 import os
+import sys
 from argparse import ArgumentParser
 from collections import defaultdict
+
+# Set up library paths automatically for macOS/Linux
+_module_dir = os.path.dirname(os.path.abspath(__file__))
+_libsurvive_root = os.path.abspath(os.path.join(_module_dir, '../../..'))
+_libsurvive_bin = os.path.join(_libsurvive_root, 'bin')
+
+# Add bin directory to library search path
+if os.path.exists(_libsurvive_bin):
+    # For macOS: set DYLD_LIBRARY_PATH if not already set
+    if sys.platform == 'darwin':
+        if 'DYLD_LIBRARY_PATH' not in os.environ:
+            os.environ['DYLD_LIBRARY_PATH'] = _libsurvive_bin
+        elif _libsurvive_bin not in os.environ['DYLD_LIBRARY_PATH']:
+            os.environ['DYLD_LIBRARY_PATH'] = _libsurvive_bin + ':' + os.environ['DYLD_LIBRARY_PATH']
+    # For Linux: set LD_LIBRARY_PATH if not already set
+    elif sys.platform.startswith('linux'):
+        if 'LD_LIBRARY_PATH' not in os.environ:
+            os.environ['LD_LIBRARY_PATH'] = _libsurvive_bin
+        elif _libsurvive_bin not in os.environ['LD_LIBRARY_PATH']:
+            os.environ['LD_LIBRARY_PATH'] = _libsurvive_bin + ':' + os.environ['LD_LIBRARY_PATH']
 
 import pysurvive.pysurvive_generated
 from pysurvive.pysurvive_generated import *
@@ -136,6 +157,9 @@ class SimpleObject:
 
     def Name(self):
         return simple_object_name(self.ptr)
+
+    def SerialNumber(self):
+        return simple_serial_number(self.ptr)
 
     def Pose(self):
         pose = SurvivePose()

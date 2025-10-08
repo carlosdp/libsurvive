@@ -2,6 +2,7 @@
 .idea
 *.o
 *.so
+*.dylib
 lib
 calibrate_client
 calibrate
@@ -65,3 +66,4 @@ venv
 dist/
 pysurvive.egg-info/
 _skbuild/
+/plugins

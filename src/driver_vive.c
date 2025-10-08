@@ -1850,7 +1850,7 @@ static bool read_imu_data(SurviveObject *w, uint64_t time_in_us, uint16_t time, 
 
 	SV_VERBOSE(750, "%s IMU: %d " Point3_format " " Point3_format " From: %s", w->codename, timeLSB,
 			   LINMATH_VEC3_EXPAND(agm), LINMATH_VEC3_EXPAND(agm + 3), packetToHex(*readPtr, payloadPtr));
-	SURVIVE_INVOKE_HOOK_SO(raw_imu, w, 3, agm, ((uint32_t)time << 16) | (timeLSB << 8), 0);
+	SURVIVE_INVOKE_HOOK_SO(raw_imu, w, 3, agm, ((uint32_t)time << 16) | (timeLSB << 8), survive_get_object_index(w));
 
 	SurviveSensorActivations_register_runtime(&w->activations, w->activations.last_imu, time_in_us);
 
@@ -2992,7 +2992,7 @@ void survive_data_cb_locked(uint64_t time_received_us, SurviveUSBInterface *si) 
 						   survive_colorize("IMU"), survive_run_time(ctx), timecode / 48000000., code);
 
 				// assert(timecode <= obj->timebase_hz);
-				SURVIVE_INVOKE_HOOK_SO(raw_imu, obj, 3, agm, timecode, code);
+				SURVIVE_INVOKE_HOOK_SO(raw_imu, obj, 3, agm, timecode, survive_get_object_index(obj));
 				SurviveSensorActivations_register_runtime(&obj->activations, obj->activations.last_imu,
 														  time_received_us);
 			}

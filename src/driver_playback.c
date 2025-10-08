@@ -251,9 +251,9 @@ static int parse_and_run_imu(const char *line, SurvivePlaybackData *driver, bool
 	if (so) {
 		if (raw) {
             driver->hasRawIMU = true;
-            SURVIVE_INVOKE_HOOK_SO(raw_imu, so, mask, accelgyro, timecode, id);
+            SURVIVE_INVOKE_HOOK_SO(raw_imu, so, mask, accelgyro, timecode, survive_get_object_index(so));
 		} else if(!driver->hasRawIMU){
-			SURVIVE_INVOKE_HOOK_SO(imu, so, mask, accelgyro, timecode, id);
+			SURVIVE_INVOKE_HOOK_SO(imu, so, mask, accelgyro, timecode, survive_get_object_index(so));
 		}
 	}
 

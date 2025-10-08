@@ -291,7 +291,7 @@ static bool run_imu(struct SurviveContext *ctx, SurviveDriverSimulator *driver, 
 		SV_VERBOSE(200, "GT: " SurvivePose_format " %f", SURVIVE_POSE_EXPAND(driver->position),
 				   quatmagnitude(driver->position.Rot));
 		if (driver->show_gt_device_cfg != 2) {
-			SURVIVE_INVOKE_HOOK_SO(imu, driver->so, 3, accelgyro, timecode, 0);
+			SURVIVE_INVOKE_HOOK_SO(imu, driver->so, 3, accelgyro, timecode, survive_get_object_index(driver->so));
 		}
 
 		for (int i = 0; i < 3; i++) {
