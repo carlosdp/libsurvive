@@ -1,4 +1,5 @@
-
+#include <stdbool.h>
+#include <limits.h>
 static int survive_config_submit(struct SurviveUSBInfo *usbInfo) {
 	struct survive_config_packet *config_packet = usbInfo->cfg_user;
 	SurviveContext *ctx = config_packet->sv->ctx;
@@ -19,7 +20,72 @@ static int survive_config_submit(struct SurviveUSBInfo *usbInfo) {
 
 static inline void setup_config_req(struct survive_config_packet *config_packet) {
 	config_packet->state = SURVIVE_CONFIG_STATE_CONFIG;
+	config_packet->cfg_chunk_count = 0;
+	config_packet->cfg_attempt_start_time = survive_run_time(config_packet->ctx);
+	config_packet->expected_cfg_length = 0;
+	str_clear(&config_packet->cfg);
+	config_packet->cfg_chunk_retry_attempts = 0;
+	if (config_packet->config_attempt_counter == UINT32_MAX) {
+		config_packet->config_attempt_counter = 0;
+	}
+	config_packet->config_attempt_counter++;
+	const char *device_name = survive_colorize(config_packet->usbInfo->device_info->name);
+	const char *raw_codename = config_packet->usbInfo->so ? config_packet->usbInfo->so->codename
+														  : config_packet->usbInfo->device_info->codename;
+	if (!raw_codename || raw_codename[0] == 0)
+		raw_codename = config_packet->usbInfo->device_info->name;
+	const char *codename = survive_colorize(raw_codename);
+	SurviveContext *ctx = config_packet->ctx;
+	SV_INFO("Starting config attempt #%u for %s (%s)", (unsigned)config_packet->config_attempt_counter, device_name,
+			codename);
 	survive_usb_setup_get_feature_report(config_packet->tx, VIVE_REPORT_CONFIG_READMODE);
+}
+
+static inline double survive_config_retry_delay(uint32_t attempt) {
+	double delay = 0.05;
+	if (attempt > 1) {
+		uint32_t exp = attempt - 1;
+		if (exp > 3)
+			exp = 3;
+		for (uint32_t i = 0; i < exp; i++)
+			delay *= 2.0;
+	}
+	if (delay > 0.5)
+		delay = 0.5;
+	return delay;
+}
+
+static bool survive_config_schedule_retry(struct survive_config_packet *packet, const char *reason,
+										  size_t have_bytes, size_t expected_bytes, int error_code) {
+	const uint32_t max_attempts = 5;
+	const uint32_t current_attempt = packet->config_attempt_counter;
+	uint32_t next_retry = packet->config_retry_attempts + 1;
+
+	const char *device_name = survive_colorize(packet->usbInfo->device_info->name);
+	const char *raw_codename =
+		packet->usbInfo->so ? packet->usbInfo->so->codename : packet->usbInfo->device_info->codename;
+	if (!raw_codename || raw_codename[0] == 0)
+		raw_codename = packet->usbInfo->device_info->name;
+	const char *codename = survive_colorize(raw_codename);
+	SurviveContext *ctx = packet->ctx;
+
+	if (next_retry > max_attempts) {
+		SV_ERROR(SURVIVE_ERROR_INVALID_CONFIG,
+				 "Config attempt #%u exhausted retries for %s (%s): %s (received %zu/%zu bytes, err=%d)",
+				 (unsigned)current_attempt, device_name, codename, reason ? reason : "unknown", have_bytes,
+				 expected_bytes, error_code);
+		return false;
+	}
+
+	double delay = survive_config_retry_delay(next_retry);
+	SV_WARN("Config attempt #%u for %s (%s) failed: %s (received %zu/%zu bytes, err=%d). Retrying in %.2fs (%u/%u)",
+			(unsigned)current_attempt, device_name, codename, reason ? reason : "unknown", have_bytes, expected_bytes,
+			error_code, delay, (unsigned)next_retry, (unsigned)max_attempts);
+
+	packet->config_retry_attempts = next_retry;
+	setup_config_req(packet);
+	packet->usbInfo->nextCfgSubmitTime = survive_run_time(packet->ctx) + delay;
+	return true;
 }
 static inline void setup_version(struct survive_config_packet *packet) {
 	packet->state = SURVIVE_CONFIG_STATE_VERSION;
@@ -185,7 +251,7 @@ void handle_config_tx(survive_usb_transfer_t *transfer) {
 		switch (cmd) {
 		case VIVE_REPORT_CONFIG_READMODE:
 			survive_usb_setup_get_feature_report(transfer, VIVE_REPORT_CONFIG_READ);
-			packet->expected_cfg_length = (buffer[1] << 8 | buffer[2]);
+			packet->expected_cfg_length = (buffer[1] << 8) | buffer[2];
 			SV_VERBOSE(100, "Config readmode in %f sec for %s expected length: %d (bytes: 0x%02x 0x%02x)",
 					   survive_run_time(ctx) - packet->start_time, survive_colorize(so->codename),
 					   packet->expected_cfg_length, buffer[1], buffer[2]);
@@ -204,6 +270,10 @@ void handle_config_tx(survive_usb_transfer_t *transfer) {
 
 			size_t size = buffer[1];
 			str_append_n(&packet->cfg, (const char *)&buffer[2], size);
+			if (size > 0) {
+				packet->cfg_chunk_count++;
+				packet->cfg_chunk_retry_attempts = 0;
+			}
 			
 #ifdef __APPLE__			
 			// macOS USB fix: Add delay between chunk reads to give device time
@@ -216,33 +286,6 @@ void handle_config_tx(survive_usb_transfer_t *transfer) {
 #endif
 			
 			if (size == 0) {
-				// NOTE: Sometimes the actual length is 2 bytes longer than advertised; not sure why
-				if (packet->expected_cfg_length > packet->cfg.length) {
-#ifdef __APPLE__
-					// macOS USB fix: Just accept whatever data we got, don't retry endlessly
-					// The device is sending an end marker, so we should respect that
-					if (packet->cfg.length > 100) {
-						SV_INFO("macOS: Accepting partial config %ld bytes (expected %d) for %s",
-								  packet->cfg.length, packet->expected_cfg_length, survive_colorize(so->codename));
-						packet->expected_cfg_length = packet->cfg.length;  // Accept what we got
-					} else {
-						SV_WARN("Config request failed; got too little data %f %s (%d > %ld)",
-								survive_run_time(ctx) - packet->start_time, survive_colorize(so->codename),
-								packet->expected_cfg_length, packet->cfg.length);
-						str_clear(&packet->cfg);
-						setup_config_req(packet);
-						goto resubmit;
-					}
-#else
-					SV_WARN("Config request failed; trying again %f %s (%d > %d)",
-							survive_run_time(ctx) - packet->start_time, survive_colorize(so->codename),
-							packet->expected_cfg_length, (int)packet->cfg.length);
-					str_clear(&packet->cfg);
-					setup_config_req(packet);
-					goto resubmit;
-#endif
-				}
-
 				SV_VERBOSE(100, "Config done in %f sec for %s, len %ld", survive_run_time(ctx) - packet->start_time,
 						   survive_colorize(so->codename), packet->cfg.length);
 
@@ -251,11 +294,45 @@ void handle_config_tx(survive_usb_transfer_t *transfer) {
 				int uncompressed_data_len = survive_simple_inflate(ctx, (uint8_t *)packet->cfg.d, packet->cfg.length,
 																   uncompressed_data, sizeof(uncompressed_data) - 1);
 				if (uncompressed_data_len < 0) {
-					SV_ERROR(SURVIVE_ERROR_INVALID_CONFIG, "Invalid/incomplete config for %s (decompression failed with code %d)", 
-							survive_colorize(so->codename), uncompressed_data_len);
+					bool expect_more = packet->expected_cfg_length == 0 || packet->expected_cfg_length > packet->cfg.length;
+					const uint32_t max_chunk_retries = 6;
+					if (expect_more && packet->cfg_chunk_retry_attempts < max_chunk_retries) {
+						packet->cfg_chunk_retry_attempts++;
+						const char *raw_codename =
+							so ? so->codename
+							   : (packet->usbInfo->device_info->codename[0] ? packet->usbInfo->device_info->codename
+																			: packet->usbInfo->device_info->name);
+						const char *display_codename = survive_colorize(raw_codename);
+						double delay = survive_config_retry_delay(packet->cfg_chunk_retry_attempts);
+						SV_WARN("Config attempt #%u incomplete for %s (%zu/%u bytes); requesting additional chunk (%u/%u)",
+								(unsigned)packet->config_attempt_counter, display_codename, packet->cfg.length,
+								(unsigned)packet->expected_cfg_length, (unsigned)packet->cfg_chunk_retry_attempts,
+								(unsigned)max_chunk_retries);
+						survive_usb_setup_get_feature_report(transfer, VIVE_REPORT_CONFIG_READ);
+						packet->usbInfo->nextCfgSubmitTime = survive_run_time(ctx) + delay;
+						return;
+					}
+
+					if (survive_config_schedule_retry(packet, "zlib inflate failure", packet->cfg.length,
+													  packet->expected_cfg_length, uncompressed_data_len))
+						return;
 					goto cleanup;
 				}
-				SV_INFO("Successfully decompressed config for %s: %d bytes", survive_colorize(so->codename), uncompressed_data_len);
+
+				packet->cfg_chunk_retry_attempts = 0;
+				double attempt_duration = survive_run_time(ctx) - packet->cfg_attempt_start_time;
+				const char *raw_codename =
+					so ? so->codename
+					   : (packet->usbInfo->device_info->codename[0] ? packet->usbInfo->device_info->codename
+																	: packet->usbInfo->device_info->name);
+				const char *display_codename = survive_colorize(raw_codename);
+				size_t compressed_len = packet->cfg.length;
+				uint32_t advertised_len = packet->expected_cfg_length;
+				SV_INFO("Config attempt #%u completed for %s in %.3fs (%u chunks, %zu/%u bytes)",
+						(unsigned)packet->config_attempt_counter, display_codename, attempt_duration,
+						(unsigned)packet->cfg_chunk_count, compressed_len, (unsigned)advertised_len);
+				packet->config_retry_attempts = 0;
+				SV_INFO("Successfully decompressed config for %s: %d bytes", display_codename, uncompressed_data_len);
 				packet->usbInfo->so->conf = SV_CALLOC(uncompressed_data_len + 1);
 				packet->usbInfo->so->conf_cnt = uncompressed_data_len;
 				memcpy(packet->usbInfo->so->conf, uncompressed_data, uncompressed_data_len);

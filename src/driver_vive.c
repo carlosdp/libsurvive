@@ -501,6 +501,11 @@ struct survive_config_packet {
 	uint16_t expected_cfg_length;
 	cstring cfg;
 	double start_time;
+	uint32_t config_retry_attempts;
+	uint32_t config_attempt_counter;
+	uint32_t cfg_chunk_count;
+	double cfg_attempt_start_time;
+	uint32_t cfg_chunk_retry_attempts;
 
 	enum {
 		/**
@@ -960,6 +965,12 @@ static int survive_start_get_config(SurviveViveData *sv, struct SurviveUSBInfo *
 	config_packet->tx->actual_length = sizeof(config_packet->buffer);
 
 	usbInfo->cfg_user = config_packet;
+	config_packet->config_retry_attempts = 0;
+	config_packet->config_attempt_counter = 0;
+	config_packet->cfg_chunk_count = 0;
+	config_packet->cfg_attempt_start_time = 0.;
+	config_packet->cfg_chunk_retry_attempts = 0;
+	str_clear(&config_packet->cfg);
 
 	config_packet->ctx = ctx;
 	config_packet->sv = sv;
@@ -2461,7 +2472,7 @@ static void handle_watchman_v2(SurviveObject *w, uint64_t time_in_us, uint16_t t
 	if (driverInfo->timeWithoutFlag == 20) {
 		if (payloadPtr != payloadEndPtr) {
 			has_errors = true;
-			SV_WARN("Did not read full input packet; %ld bytes remain", payloadEndPtr - payloadPtr);
+			SV_VERBOSE(300, "Did not read full input packet; %ld bytes remain", payloadEndPtr - payloadPtr);
 		}
 	}
 
