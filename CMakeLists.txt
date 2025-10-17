@@ -193,7 +193,9 @@ add_subdirectory(libs/cnkalman)
 
 add_subdirectory(redist)
 add_subdirectory(src)
-add_subdirectory(tools)
+if(BUILD_APPLICATIONS)
+  add_subdirectory(tools)
+endif()
 
 SET(SURVIVE_EXECUTABLES survive-cli api_example sensors-readout survive-solver survive-buttons)
 foreach(executable ${SURVIVE_EXECUTABLES})
