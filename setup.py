@@ -9,9 +9,13 @@ with open(os.path.join(this_directory, 'README.md'), encoding='utf-8') as f:
     long_description = f.read()
 
 
-version = subprocess.check_output(["git", "describe", "--tags", "--long"])
-version = version.strip().decode('utf-8').replace("-", ".")[1:]
-version = version[:version.rfind("g")-1]
+try:
+    version = subprocess.check_output(["git", "describe", "--tags", "--long"], stderr=subprocess.DEVNULL)
+    version = version.strip().decode('utf-8').replace("-", ".")[1:]
+    version = version[:version.rfind("g")-1]
+except (subprocess.CalledProcessError, FileNotFoundError):
+    # Fallback version if git describe fails (e.g., shallow clone or no git)
+    version = "0.3.0"
 
 pysurvive_path = this_directory + '/bindings/python/pysurvive/'
 cmake_args = ['-DPYTHON_GENERATED_DIR="' + pysurvive_path + '"',

@@ -5,4 +5,4 @@ requires = [
     "cmake>=3.18",
     "ninja"
 ]
-build-backend = "setuptools.build_meta"
+build-backend = "skbuild.build_meta"
